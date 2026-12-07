@@ -1,0 +1,679 @@
+---
+title: "Community Surveys"
+format: html
+editor: visual
+---
+
+## Quarto
+
+```{r libraries}
+
+library(qualtRics)
+library(tidyverse)
+library(janitor) 
+library(stringr)
+library(apollo) # for analysis
+library(readxl) # for loading design
+library(apollo)
+```
+
+## Load Datasets & Design
+
+```{r load datasets}
+
+# loading flyer dataset
+flyer_labels <- read_survey("~/Documents/Internship/Flyer Data/Greenspace Preferences Survey - Flyers_November 23, 2026_11.54.LABELS.csv")
+
+flyer_values <- read_survey("~/Documents/Internship/Flyer Data/Greenspace Preferences Survey - Flyers_November 23, 2026_11.53.VALUES.csv")
+
+# loading mezcoph dataset
+mezcoph_labels <- read_survey("~/Documents/Internship/MEZCOPH Data/Greenspace Preferences Survey - MEZCOPH_November 24, 2026_12.09.LABELS.csv")
+
+mezcoph_values <- read_survey("~/Documents/Internship/MEZCOPH Data/Greenspace Preferences Survey - MEZCOPH_November 24, 2026_12.08.VALUES.csv")
+
+# loading design
+design <- read_excel("~/Documents/Internship/R/SCORCH DCE Experimental Design Positly.xlsx", sheet = 2) |> clean_names()
+
+# to maintain original data, create duplicate dataframes to work in from this point forward
+flyer.labs <- flyer_labels
+flyer.vals <- flyer_values
+mezcoph.labs <- mezcoph_labels
+mezcoph.vals <- mezcoph_values
+```
+
+## Rename & Clean Datasets from Both Surveys
+
+```{r rename & clean datasets}
+
+# drop IP addresses
+flyer.labs <- flyer.labs |>
+  select(-Status)
+flyer.vals <- flyer.vals |>
+  select(-Status)
+
+mezcoph.labs <- mezcoph.labs |>
+  select(-Status)
+mezcoph.vals <- mezcoph.vals |>
+  select(-Status)
+
+# janitor::cleannames() tidies & standardizes all column names
+flyer.labs <- flyer.labs |> clean_names() 
+flyer.vals <- flyer.vals |> clean_names()
+
+mezcoph.labs <- mezcoph.labs |> clean_names() 
+mezcoph.vals <- mezcoph.vals |> clean_names()
+
+# rename questions in flyer dataset
+flyer_rename_map <- c(
+  practice_question = "choice_set1",
+  a1 = "q2_23",
+  a2 = "q3_24",
+  a3 = "q4_25",
+  a4 = "q5_26",
+  a5 = "q6_27",
+  a6 = "q7_28",
+  a7 = "q8_29",
+  a8 = "q9_30",
+  a9 = "q10",
+  b1 = "q1",
+  b2 = "q2_33",
+  b3 = "q3_34",
+  b4 = "q4_35",
+  b5 = "q5_36",
+  b6 = "q6_37",
+  b7 = "q7_38",
+  b8 = "q8_39",
+  b9 = "q9_40",
+  safety_features_5_why = "q110",
+  household = "q142",
+  household_u18 = "q143",
+  state = "q111",
+  state_51_text = "q111_51_text",
+  dog = "q144",
+  time_nature_hrs = "q146_1",
+  time_nature_period = "q146_4",
+  time_nature_activity = "q146_10",
+  south_az = "sa")
+
+flyer.labs <- flyer.labs |> rename(all_of(flyer_rename_map))
+flyer.vals <- flyer.vals |> rename(all_of(flyer_rename_map))
+
+# rename questions in mezcoph survey
+mezcoph_rename_map <- c(
+  practice_question = "choice_set1",
+  a1 = "q2_21",
+  a2 = "q3_22",
+  a3 = "q4_23",
+  a4 = "q5_24",
+  a5 = "q6_25",
+  a6 = "q7_26",
+  a7 = "q8_27",
+  a8 = "q9_28",
+  a9 = "q10",
+  b1 = "q1",
+  b2 = "q2_31",
+  b3 = "q3_32",
+  b4 = "q4_33",
+  b5 = "q5_34",
+  b6 = "q6_35",
+  b7 = "q7_36",
+  b8 = "q8_37",
+  b9 = "q9_38",
+  safety_features_5_why = "q110",
+  household = "q142",
+  household_u18 = "q143",
+  state = "q111",
+  state_51_text = "q111_51_text",
+  dog = "q144",
+  time_nature_hrs = "q146_1",
+  time_nature_period = "q146_4",
+  time_nature_activity = "q146_10",
+  south_az = "sa")
+
+mezcoph.labs <- mezcoph.labs |> rename(all_of(mezcoph_rename_map))
+mezcoph.vals <- mezcoph.vals |> rename(all_of(mezcoph_rename_map))
+
+# back up dataframes, then store dce questions into vectors (a_cols & b_cols) so that later filters can check if a block or b block dce questions were answered 
+flyer.vals2 <- flyer.vals
+mezcoph.vals2 <- mezcoph.vals
+
+a_cols <- paste0("a", 1:9)
+b_cols <- paste0("b", 1:9)
+
+# use filter() on dataframes to drop participants who did not complete dce questions and did not consent to the survey
+flyer.labs <- flyer.labs |> 
+  filter(finished == TRUE,
+         south_az == "Yes",
+         consent == "Yes, I consent.")
+flyer.vals2 <- flyer.vals2 |>
+  filter(consent == 1,
+         progress > 90,
+         if_all(all_of(a_cols), \(x) !is.na(x)) |
+           if_all(all_of(b_cols), \(x) !is.na(x))) |>
+         remove_empty("cols") # obeservations: 22 -> 40
+
+mezcoph.labs <- mezcoph.labs |> 
+  filter(finished == TRUE,
+         south_az == "Yes",
+         consent == "Yes, I consent.")
+mezcoph.vals2 <- mezcoph.vals2 |>
+  filter(consent == 1,
+         progress > 90,
+         if_all(all_of(a_cols), \(x) !is.na(x)) |
+           if_all(all_of(b_cols), \(x) !is.na(x))) |>
+         remove_empty("cols") # observations: 9 -> 15
+
+# note to self: label surveys left unchanged
+```
+
+## Recoding & Cleaning for `flyer.vals` Only
+
+```{r recode & clean flyer.vals only}
+
+# convert multiple select questions to characters & use stringr::str_detect() to create T/F dummy columns
+flyer.vals2 <- flyer.vals2 |>
+  mutate(across(c(race, membership, use, type, mode_transport), as.character)) |>
+  mutate(
+    race_white            = str_detect(race, "1"),
+    race_black            = str_detect(race, "2"),
+    race_native_american  = str_detect(race, "3"),
+    race_asian            = str_detect(race, "4"),
+    race_pacific_islander = str_detect(race, "5"),
+    race_other            = str_detect(race, "6"),
+    race_prefer           = str_detect(race, "7"),
+    membership_community_member    = str_detect(membership, "1"),
+    membership_coalition_member    = str_detect(membership, "2"),
+    membership_community_org       = str_detect(membership, "3"),
+    membership_org_leader          = str_detect(membership, "4"),
+    membership_local_gov           = str_detect(membership, "5"),
+    membership_policy_maker        = str_detect(membership, "6"),
+    membership_greenspace_designer = str_detect(membership, "7"),
+    membership_other               = str_detect(membership, "8"),
+    membership_prefer              = str_detect(membership, "9"),
+    use_exercise_sports = str_detect(use, "1"),
+    use_garden          = str_detect(use, "2"),
+    use_relax           = str_detect(use, "3"),
+    use_social          = str_detect(use, "4"),
+    use_other           = str_detect(use, "5"),
+    type_city_neighborhood_park   = str_detect(type, "1"),
+    type_desert_natural_area      = str_detect(type, "2"),
+    type_walk_bike                = str_detect(type, "3"),
+    type_community_garden         = str_detect(type, "4"),
+    type_private_yard             = str_detect(type, "5"),
+    type_school_greenspace        = str_detect(type, "6"),
+    type_golf_recreational_area   = str_detect(type, "7"),
+    type_other                    = str_detect(type, "8"),
+    mode_transport_walk             = str_detect(mode_transport, "1"),
+    mode_transport_bike             = str_detect(mode_transport, "2"),
+    mode_transport_personal_vehicle = str_detect(mode_transport, "3"),
+    mode_transport_public_transit   = str_detect(mode_transport, "4"),
+    mode_transport_rideshare_taxi   = str_detect(mode_transport, "5"),
+    mode_transport_other            = str_detect(mode_transport, "6"))
+
+# check to see that the above code worked
+flyer.vals2 |> select(race, starts_with("race_")) |> head(10)
+flyer.vals2 |> select(membership, starts_with("membership_")) |> head(10)
+flyer.vals2 |> select(use, starts_with("use_")) |> head(10)
+flyer.vals2 |> select(type, starts_with("type_")) |> head(10)
+flyer.vals2 |> select(mode_transport, starts_with("mode_transport_")) |> head(10)
+
+# drop original multi select columns since theyre redundant
+flyer.vals2 <- flyer.vals2 |> 
+  select(-c(mode_transport, type, use, race, membership))
+
+# convert remaining numeric columns into factors, excluding metadata & choice tasks
+# ! is used to exclude columns 
+flyer.vals2 <- flyer.vals2 |> 
+  mutate(across(where(is.numeric) 
+                & !matches("^[ab][1-9]$")
+                & !c(age, household, household_u18, zipcode, duration_in_seconds, progress, q_recaptcha_score, signature_size, practice_question),factor)) 
+
+# in qualtrics, a1 had different answer choice lvls (2/4) then the rest of the choice tasks (1/2). Recode a1 to match the rest.
+# change time_nature_hrs into numbers since all answers are integers
+flyer.vals2 <- flyer.vals2 |>
+  mutate(a1 = case_when(a1 == 2 ~ 1, a1 == 4 ~ 2, TRUE ~ a1)) |>
+  mutate(time_nature_hrs = as.numeric(as.character(time_nature_hrs)))
+
+```
+
+## Recoding & Cleaning for `mezcoph.vals` Only
+
+```{r r recode & clean mezcoph.vals only}
+
+# convert multiple select questions to characters & use stringr::str_detect() to create T/F dummy columns
+mezcoph.vals2 <- mezcoph.vals2 |>
+  mutate(across(c(race, membership, use, type, mode_transport), as.character)) |>
+  mutate(
+    race_white            = str_detect(race, "1"),
+    race_black            = str_detect(race, "2"),
+    race_native_american  = str_detect(race, "3"),
+    race_asian            = str_detect(race, "4"),
+    race_pacific_islander = str_detect(race, "5"),
+    race_other            = str_detect(race, "6"),
+    race_prefer           = str_detect(race, "7"),
+    membership_community_member    = str_detect(membership, "1"),
+    membership_coalition_member    = str_detect(membership, "2"),
+    membership_community_org       = str_detect(membership, "3"),
+    membership_org_leader          = str_detect(membership, "4"),
+    membership_local_gov           = str_detect(membership, "5"),
+    membership_policy_maker        = str_detect(membership, "6"),
+    membership_greenspace_designer = str_detect(membership, "7"),
+    membership_other               = str_detect(membership, "8"),
+    membership_prefer              = str_detect(membership, "9"),
+    use_exercise_sports = str_detect(use, "1"),
+    use_garden          = str_detect(use, "2"),
+    use_relax           = str_detect(use, "3"),
+    use_social          = str_detect(use, "4"),
+    use_other           = str_detect(use, "5"),
+    type_city_neighborhood_park   = str_detect(type, "1"),
+    type_desert_natural_area      = str_detect(type, "2"),
+    type_walk_bike                = str_detect(type, "3"),
+    type_community_garden         = str_detect(type, "4"),
+    type_private_yard             = str_detect(type, "5"),
+    type_school_greenspace        = str_detect(type, "6"),
+    type_golf_recreational_area   = str_detect(type, "7"),
+    type_other                    = str_detect(type, "8"),
+    mode_transport_walk             = str_detect(mode_transport, "1"),
+    mode_transport_bike             = str_detect(mode_transport, "2"),
+    mode_transport_personal_vehicle = str_detect(mode_transport, "3"),
+    mode_transport_public_transit   = str_detect(mode_transport, "4"),
+    mode_transport_rideshare_taxi   = str_detect(mode_transport, "5"),
+    mode_transport_other            = str_detect(mode_transport, "6"))
+
+# check to see that the above code worked
+mezcoph.vals2 |> select(race, starts_with("race_")) |> head(10)
+mezcoph.vals2 |> select(membership, starts_with("membership_")) |> head(10)
+mezcoph.vals2 |> select(use, starts_with("use_")) |> head(10)
+mezcoph.vals2 |> select(type, starts_with("type_")) |> head(10)
+mezcoph.vals2 |> select(mode_transport, starts_with("mode_transport_")) |> head(10)
+
+# drop original multi select columns since theyre redundant
+mezcoph.vals2 <- mezcoph.vals2 |> 
+  select(-c(mode_transport, type, use, race, membership))
+
+# convert remaining numeric columns into factors, excluding metadata & choice tasks
+# ! is used to exclude columns 
+mezcoph.vals2 <- mezcoph.vals2 |> 
+  mutate(across(where(is.numeric) 
+                & !matches("^[ab][1-9]$")
+                & !c(age, household, household_u18, zipcode, duration_in_seconds, progress, q_recaptcha_score, signature_size, practice_question, time_nature_hrs),factor)) 
+
+# in qualtrics, a1 had different answer choice lvls (2/4) then the rest of the choice tasks (1/2). Recode a1 to match the rest.
+mezcoph.vals2 <- mezcoph.vals2 |>
+  mutate(a1 = case_when(a1 == 2 ~ 1, a1 == 4 ~ 2, TRUE ~ a1)) 
+
+```
+
+## Combine Cleaned Datasets `flyer.vals` & `mezcoph.vals`
+
+```{r combine datasets}
+
+# check to compare which columns each survey has before joining
+setdiff(names(flyer.vals2), names(mezcoph.vals2))   # in flyer, not in mezcoph
+setdiff(names(mezcoph.vals2), names(flyer.vals2))   # in mezcoph, not in flyer
+
+# combine both surveys 
+combined <- bind_rows(flyer = flyer.vals2,
+                      mezcoph = mezcoph.vals2,
+                      .id = "survey") |>
+  mutate(survey = factor(survey), id = row_number())
+
+# sanity check that confirms every participant completed one full block
+combined |>
+  mutate(has_a = if_all(all_of(a_cols), \(x) !is.na(x)),
+         has_b = if_all(all_of(b_cols), \(x) !is.na(x))) |>
+  count(survey, has_a, has_b)
+
+# check for duplicate responses
+# two possible duplicates found, however, they differed on demographic responses and therefore will be retained
+combined |> count(survey, q_duplicate_respondent)
+combined |> filter(q_duplicate_respondent == TRUE) |>
+  select(id, response_id, survey, progress, finished, age, gender, az, disability)
+
+# check for duplicate IDs 
+combined |> count(id) |> filter(n > 1)
+combined |> count(response_id) |> filter(n > 1)
+
+# check for straightlining DCE questions
+survey_long |>
+  group_by(id) |>
+  summarise(n_distinct_choices = n_distinct(choice)) |>
+  count(n_distinct_choices)
+
+# check for speed running of the surveys
+combined |> summarise(median = median(duration_in_seconds),
+                      fastest = min(duration_in_seconds))
+
+```
+
+## Reformat `combined`
+
+```{r long reformat}
+
+# create a new dataframe to store the reformation
+survey_long <- combined |>
+  select(id, survey, response_id, matches("^[ab][1-9]$")) |>
+  pivot_longer( #reshapes data to long format
+    cols = matches("^[ab][1-9]$"),
+    names_to = c("block", "choice_situation"),
+    names_pattern = "([ab])(\\d+)",
+    values_to = "choice") |>
+  mutate(
+    choice_situation = as.integer(choice_situation),
+    block = case_when(block == "a" ~ 1, block == "b" ~ 2)) |>
+  filter(!is.na(choice))
+
+# recode survey_long's choice_situation to match the designs continuous numbering
+survey_long <- survey_long |>
+  mutate(choice_situation = if_else(block == 2, choice_situation + 9L, choice_situation))
+
+# code to check that the choice_situation numbering matches the design
+survey_long |> distinct(block, choice_situation) |> arrange(block, choice_situation)
+design |> distinct(block, choice_situation) |> arrange(block, choice_situation)
+
+```
+
+## Join `survey_long`, `design`, and demographic data together
+
+```{r join}
+
+# first, create a new dataframe to store the joining of survey_long & design
+dce_data <- survey_long |>
+  left_join(design, by = c("block", "choice_situation"))
+
+# second, create another dataframe that has demographic data pulled from combined
+dce.demo <- combined |>
+  select(-matches("^[ab][1-9]$"), -matches("_text$"),
+         -any_of(c("practice_question", "start_date", "end_date",
+                   "duration_in_seconds", "recorded_date",
+                   "distribution_channel", "user_language", "q_recaptcha_score",                                  "q_duplicate_respondent", "last_seen_flow_element_id",
+                   "safety_features_5_why", "last_seen_question_i_ds", "consent", "comments", 
+                   "adult", "south_az", "response_id", "survey")), -starts_with("signature"))
+
+# third, recode T/F columns to 1/0, respectively
+dce.demo <- dce.demo |> 
+  mutate(across(where(is.logical), as.integer))
+
+# lastly, create analysis ready dataset
+# include additional columns: "avail_1" & "avail_2" so that apollo knows which alternatives are avilable in each choice task; mezcoph is a 1/0 dummy column so that apollo knows which respondent came from what survey
+final_data <- dce_data |>
+  left_join(dce.demo, by = "id") |>
+  mutate(avail_1 = 1,
+         avail_2 = 1,
+         survey_mezcoph = as.numeric(survey == "mezcoph"))
+
+# final_data check
+nrow(final_data) == nrow(survey_long)               # TRUE
+final_data |> count(id) |> count(n)                 # every respondent has 9 rows
+c("id", "response_id", "survey") %in% names(final_data)   # all TRUE
+
+```
+
+## Set Up Apollo Model
+
+```{r set up apollo}
+
+# initialize apollo
+apollo_initialise()
+
+# use original choice-task dataset for Apollo MNL
+database <- final_data
+
+# convert DCE attribute levels to integers
+database <- database |>
+  mutate(across(
+        c(alt1_proximity, alt1_amenities, alt1_plant,
+        alt1_safety, alt1_shade, alt1_accessibility,
+        alt2_proximity, alt2_amenities, alt2_plant,
+        alt2_safety, alt2_shade, alt2_accessibility), as.integer))
+
+# verify that each DCE attribute is coded using three levels
+sort(unique(database$alt1_proximity))
+sort(unique(database$alt1_amenities))
+sort(unique(database$alt1_plant))
+sort(unique(database$alt1_safety))
+sort(unique(database$alt1_shade))
+sort(unique(database$alt1_accessibility))
+
+# now, define apollo model settings
+# each participant completed multiple DCE choice tasks
+apollo_control <- list(
+  modelName       = "MNL_DCE2",
+  modelDescr      = "MNL model of greenspace preferences from flyer & mezcoph surveys",
+  indivID         = "id",
+  outputDirectory = "output")
+
+# check analysis dataset
+dim(database)
+table(database$choice)
+
+# load attribute definitions from the experimental design
+attribute_levels <- read_excel("~/Documents/Internship/R/SCORCH DCE Experimental Design Positly.xlsx", sheet = 2)
+
+```
+
+## Define Model Parameters
+
+```{r define parameters}
+
+# starting values for the ASC and attribute-level coefficients
+# a starting value of 0 does not mean the coefficient is fixed at 0
+
+apollo_beta <- c( 
+  # alternative-specific constant for alternative A
+  # alternative B is the reference
+  asc_A = 0,
+  
+  # proximity
+  b_proximity_1 = 0,
+  b_proximity_2 = 0,
+  b_proximity_3 = 0,
+  
+  # amenities
+  b_amenities_1 = 0,
+  b_amenities_2 = 0,
+  b_amenities_3 = 0,
+  
+  # plant type
+  b_plant_1 = 0,
+  b_plant_2 = 0,
+  b_plant_3 = 0,
+  
+  # safety
+  b_safety_1 = 0,
+  b_safety_2 = 0,
+  b_safety_3 = 0,
+  
+  # shade
+  b_shade_1 = 0,
+  b_shade_2 = 0,
+  b_shade_3 = 0,
+  
+  # accessibility
+  b_accessibility_1 = 0,
+  b_accessibility_2 = 0,
+  b_accessibility_3 = 0)
+
+# set one level of each attribute as the reference category
+# references:
+# proximity: level 3 = 1 mile
+# amenities: level 3 = no additional amenities
+# plant: level 2 = mix of native and non-native plants
+# safety: level 1 = no safety features
+# shade: level 3 = no shade
+# accessibility: level 3 = no paths/no accessibility routes
+
+apollo_fixed <- c("b_proximity_3", 
+                  "b_amenities_3",
+                  "b_plant_2",
+                  "b_safety_1",
+                  "b_shade_3",
+                  "b_accessibility_3")
+
+# verify the database and model settings
+apollo_inputs <- apollo_validateInputs()
+```
+
+## Define Model & Likelihood Function
+
+```{r define}
+
+# define the MNL probability function
+apollo_probabilities <- function(apollo_beta,
+                                 apollo_inputs,
+                                 functionality = "estimate") {
+  
+# make model parameters and database variables available within the probability function
+  apollo_attach(apollo_beta, apollo_inputs)
+  on.exit(apollo_detach(apollo_beta, apollo_inputs))
+  
+# create list of probabilities
+  P <- list()
+  
+# define utilities for the two park alternatives
+  V <- list()
+  
+# alternative A / park 1 includes the ASC for alternative A
+  V[["park1"]] <-
+    asc_A +
+    b_proximity_1     * (alt1_proximity == 1) +
+    b_proximity_2     * (alt1_proximity == 2) +
+    b_proximity_3     * (alt1_proximity == 3) +
+    b_amenities_1     * (alt1_amenities == 1) +
+    b_amenities_2     * (alt1_amenities == 2) +
+    b_amenities_3     * (alt1_amenities == 3) +
+    b_plant_1         * (alt1_plant == 1) +
+    b_plant_2         * (alt1_plant == 2) +
+    b_plant_3         * (alt1_plant == 3) +
+    b_safety_1        * (alt1_safety == 1) +
+    b_safety_2        * (alt1_safety == 2) +
+    b_safety_3        * (alt1_safety == 3) +
+    b_shade_1         * (alt1_shade == 1) +
+    b_shade_2         * (alt1_shade == 2) +
+    b_shade_3         * (alt1_shade == 3) +
+    b_accessibility_1 * (alt1_accessibility == 1) +
+    b_accessibility_2 * (alt1_accessibility == 2) +
+    b_accessibility_3 * (alt1_accessibility == 3)
+  
+# alternative B / park 2
+# alternative B is the reference for the ASC
+  V[["park2"]] <-
+    b_proximity_1     * (alt2_proximity == 1) +
+    b_proximity_2     * (alt2_proximity == 2) +
+    b_proximity_3     * (alt2_proximity == 3) +
+    b_amenities_1     * (alt2_amenities == 1) +
+    b_amenities_2     * (alt2_amenities == 2) +
+    b_amenities_3     * (alt2_amenities == 3) +
+    b_plant_1         * (alt2_plant == 1) +
+    b_plant_2         * (alt2_plant == 2) +
+    b_plant_3         * (alt2_plant == 3) +
+    b_safety_1        * (alt2_safety == 1) +
+    b_safety_2        * (alt2_safety == 2) +
+    b_safety_3        * (alt2_safety == 3) +
+    b_shade_1         * (alt2_shade == 1) +
+    b_shade_2         * (alt2_shade == 2) +
+    b_shade_3         * (alt2_shade == 3) +
+    b_accessibility_1 * (alt2_accessibility == 1) +
+    b_accessibility_2 * (alt2_accessibility == 2) +
+    b_accessibility_3 * (alt2_accessibility == 3)
+  
+# connect the two utility functions to the observed choice and availability variables
+  mnl_settings <- list(
+    alternatives = c(park1 = 1, park2 = 2),
+    avail        = list(park1 = avail_1, park2 = avail_2),
+    choiceVar = choice,
+    utilities = V)
+  
+# calculate MNL choice probabilities
+  P[["model"]] <- apollo_mnl(mnl_settings, functionality)
+  
+# account for repeated choice tasks completed by each respondent
+  P <- apollo_panelProd(P, apollo_inputs, functionality)
+  
+# prepare and return probabilities for model estimation
+  P <- apollo_prepareProb(P, apollo_inputs, functionality)
+  return(P)}
+
+# estimate model
+model2 <- apollo_estimate(apollo_beta,
+                         apollo_fixed,
+                         apollo_probabilities,
+                         apollo_inputs)
+
+# display & save model results
+apollo_modelOutput(model2)
+apollo_saveOutput(model2)
+```
+
+## Create Results Table
+
+```{r table}
+
+# extract coefficient estimates and robust standard errors from the estimated apollo model
+results_table2 <- data.frame(
+  parameter = names(model2$estimate),
+  estimate = as.numeric(model2$estimate),
+  robust_se = as.numeric(model2$robse))
+
+# add labels for the ASC and DCE attribute levels
+results_table2 <- results_table2 |>
+  mutate(attribute = c("Alternative-specific constant",
+                       rep(c("Proximity", "Amenities", "Plant type", "Safety", "Shade",
+                             "Accessibility"), each = 3)),
+      level = c(
+      # ASC
+      "Alternative A vs. B",
+      
+      # proximity
+      ">4 miles",
+      "2-4 miles",
+      "1 mile",
+      
+      # amenities
+      "Gathering areas",
+      "Nature play",
+      "No additional amenities",
+      
+      # plant type
+      "Mostly native plants",
+      "Mix of native and non-native plants",
+      "Mostly non-native plants",
+      
+      # safety
+      "No safety features",
+      "Lighting",
+      "Patrol",
+      
+      # shade
+      "Shade from ramada",
+      "Shade from a tree",
+      "No shade",
+      
+      # accessibility
+      "Mostly paved paths and accessible amenities",
+      "Some natural paths and limited accessibility routes",
+      "No paths and no accessibility routes"))
+
+# calculate robust test statistics and identify reference levels
+results_table2 <- results_table2 |>
+  mutate(robust_t = estimate / robust_se, p_value = 2 * pnorm(-abs(robust_t)),
+         reference = case_when(
+           parameter == "asc_A" ~ "B is reference",
+           is.na(robust_se) ~ "Reference", TRUE ~ ""))
+
+# create a clean table for reporting
+final_results2 <- results_table2 |>
+  transmute(Attribute = attribute,
+            Level = level,
+            Estimate = sprintf("%.3f", estimate),
+            `Robust SE` = if_else(is.na(robust_se), "—", sprintf("%.3f", robust_se)),
+            `Robust t` = if_else(is.na(robust_t), "—", sprintf("%.2f", robust_t)),
+            `p-value` = case_when(
+              is.na(p_value) ~ "—",
+              p_value < .001 ~ "< .001",
+              TRUE ~ sprintf("%.3f", p_value)),
+            Reference = reference)
+
+final_results2
+
+```
