@@ -1,0 +1,639 @@
+---
+title: "Positly survey: all interaction models (disability, income, AZ residency)"
+format: html
+editor: visual
+---
+
+## Libraries
+
+```{r libraries r}
+
+library(qualtRics)
+library(tidyverse)
+library(janitor) 
+library(stringr)
+library(apollo) # for analysis
+library(readxl) # for loading design
+library(here)   # file paths relative to the project root (.Rproj)
+```
+
+## Load Datasets & Design
+
+```{r load data & design}
+
+# Qualtrics exports from July 31, 2026 (see data/README.md).
+# Labels = "choice text" export, values = "numeric values" export.
+qt_labels <- read_survey(here("data", "qualtrics_labels_2026-07-31.csv"))
+
+qt_values <- read_survey(here("data", "qualtrics_values_2026-07-31.csv"))
+
+# Experimental design workbook (committed at the repo root)
+design_path <- here("SCORCH DCE Experimental Design Positly.xlsx")
+
+design <- read_excel(design_path, sheet = "Design | Choice Tasks") |> clean_names()
+
+# all model output (Apollo files + results tables) is written here
+output_dir <- here("output")
+dir.create(output_dir, showWarnings = FALSE)
+
+# to maintain original data, create duplicate dataframes to work in from this point forward
+df.labs <- qt_labels
+df.vals <- qt_values
+```
+
+## Rename & Clean Both Datasets
+
+```{r clean datasets}
+
+# drop Status (Qualtrics response type: survey preview vs. live response)
+df.labs <- df.labs |>
+  select(-Status)
+
+df.vals <- df.vals |>
+  select(-Status)
+
+# janitor::cleannames() tidies & standardizes all column names
+df.labs <- df.labs |> clean_names() 
+df.vals <- df.vals |> clean_names()
+
+# rename dce questions in both dataframes
+rename_map <- c(
+  practice_question = "choice_set1",
+  a1 = "q2_21",
+  a2 = "q3_22",
+  a3 = "q4_23",
+  a4 = "q5_24",
+  a5 = "q6_25",
+  a6 = "q7_26",
+  a7 = "q8_27",
+  a8 = "q9_28",
+  a9 = "q10",
+  b1 = "q1",
+  b2 = "q2_31",
+  b3 = "q3_32",
+  b4 = "q4_33",
+  b5 = "q5_34",
+  b6 = "q6_35",
+  b7 = "q7_36",
+  b8 = "q8_37",
+  b9 = "q9_38")
+
+df.labs <- df.labs |> rename(all_of(rename_map))
+df.vals <- df.vals |> rename(all_of(rename_map))
+
+# rename other questions
+rename_map2 <- c(
+  south_az = "sa",
+  volunteer = "q144",
+  why_sf_text = "q110",
+  age = "age_63",
+  gender = "gender_64",
+  household = "q142",
+  household_u18 = "q143",
+  yrs_az = "az",
+  state = "q111",
+  state_51_text = "q111_51_text",
+  positly_response_id = "participant_id",
+  positly_age = "age_84",
+  positly_gender = "gender_85",
+  positly_income = "householdincome")
+
+df.labs <- df.labs |> rename(all_of(rename_map2))
+df.vals <- df.vals |> rename(all_of(rename_map2))
+
+# use filter() to drop rows that are not from southern az, have an unfinished survey, and did not consent to survey
+# use remove_empty() to drop all columns where every single value is NA
+df.labs <- df.labs |> 
+  filter(finished == TRUE,
+         south_az == "Yes",
+         consent == "Yes, I consent.") |>
+  remove_empty("cols")
+df.vals <- df.vals |>
+  filter(finished == 1,
+         south_az == 1,
+         consent == 1) |>
+  remove_empty("cols")
+
+# note: volunteer question was dropped because all responses were NA, question was probably added to survey after positly runs were completed
+
+```
+
+## Recoding & Cleaning for `df.vals` Only
+
+```{r recode & clean df.vals only}
+
+# convert multiple select questions to characters & use stringr::str_detect() to create T/F dummy columns
+df.vals <- df.vals |>
+  mutate(across(c(race, membership, use, type, mode_transport), as.character)) |>
+  mutate(
+    race_white            = str_detect(race, "1"),
+    race_black            = str_detect(race, "2"),
+    race_native_american  = str_detect(race, "3"),
+    race_asian            = str_detect(race, "4"),
+    race_pacific_islander = str_detect(race, "5"),
+    race_other            = str_detect(race, "6"),
+    race_prefer           = str_detect(race, "7"),
+    membership_community_member    = str_detect(membership, "1"),
+    membership_coalition_member    = str_detect(membership, "2"),
+    membership_community_org       = str_detect(membership, "3"),
+    membership_org_leader          = str_detect(membership, "4"),
+    membership_local_gov           = str_detect(membership, "5"),
+    membership_policy_maker        = str_detect(membership, "6"),
+    membership_greenspace_designer = str_detect(membership, "7"),
+    membership_other               = str_detect(membership, "8"),
+    membership_prefer              = str_detect(membership, "9"),
+    use_exercise_sports = str_detect(use, "1"),
+    use_garden          = str_detect(use, "2"),
+    use_relax           = str_detect(use, "3"),
+    use_social          = str_detect(use, "4"),
+    use_other           = str_detect(use, "5"),
+    type_city_neighborhood_park   = str_detect(type, "1"),
+    type_desert_natural_area      = str_detect(type, "2"),
+    type_walk_bike                = str_detect(type, "3"),
+    type_community_garden         = str_detect(type, "4"),
+    type_private_yard             = str_detect(type, "5"),
+    type_school_greenspace        = str_detect(type, "6"),
+    type_golf_recreational_area   = str_detect(type, "7"),
+    type_other                    = str_detect(type, "8"),
+    mode_transport_walk             = str_detect(mode_transport, "1"),
+    mode_transport_bike             = str_detect(mode_transport, "2"),
+    mode_transport_personal_vehicle = str_detect(mode_transport, "3"),
+    mode_transport_public_transit   = str_detect(mode_transport, "4"),
+    mode_transport_rideshare_taxi   = str_detect(mode_transport, "5"),
+    mode_transport_other            = str_detect(mode_transport, "6"))
+
+# check to see that the above code worked
+df.vals |> select(race, starts_with("race_")) |> head(10)
+df.vals |> select(membership, starts_with("membership_")) |> head(10)
+df.vals |> select(use, starts_with("use_")) |> head(10)
+df.vals |> select(type, starts_with("type_")) |> head(10)
+df.vals |> select(mode_transport, starts_with("mode_transport_")) |> head(10)
+
+# drop original multi select columns since theyre redundant
+df.vals <- df.vals |> 
+  select(-c(mode_transport, type, use, race, membership))
+
+# convert remaining numeric columns into factors, excluding metadata & choice tasks
+# ! is used to exclude columns 
+df.vals <- df.vals |> 
+  mutate(across(where(is.numeric) 
+                & !matches("^[ab][1-9]$")
+                & !c(age, positly_age, household, household_u18, zipcode, duration_in_seconds, progress, q_recaptcha_score, signature_size, practice_question),factor)) 
+
+# in qualtrics, a1 had different answer choice lvls (2/4) then the rest of the choice tasks (1/2). Recode a1 to match the rest.
+df.vals <- df.vals |>
+  mutate(a1 = case_when(a1 == 2 ~ 1, a1 == 4 ~ 2, TRUE ~ a1))
+```
+
+## Data-Quality Flags
+
+Documented exclusion rules (see `docs/data-quality.md`). Respondents are only
+**flagged** here. The headline model keeps everyone; a sensitivity model in the
+model chunk re-estimates without the flagged respondents.
+
+1. **Bot risk:** reCAPTCHA score below 0.5 (Google's usual threshold).
+2. **Straight-lining:** chose the same side (all Park A or all Park B) in every choice task.
+3. **Failed attention check:** `QC_agree` answered with anything other than "Agree".
+   The check was only *shown* to block-2 respondents (Qualtrics survey-flow problem), so
+   block-1 respondents can't be screened on this rule. This can't be fixed after the fact.
+4. **Speeder:** total survey time below one third of the sample median.
+
+```{r quality flags}
+
+choice_cols <- str_subset(names(df.vals), "^[ab][1-9]$")
+
+quality_flags <- df.vals |>
+  select(response_id, q_recaptcha_score, duration_in_seconds, all_of(choice_cols)) |>
+  left_join(df.labs |> select(response_id, qc_agree_label = qc_agree),
+            by = "response_id") |>
+  mutate(
+    block           = if_else(rowSums(!is.na(pick(matches("^a[1-9]$")))) > 0, 1, 2),
+    n_tasks         = rowSums(!is.na(pick(all_of(choice_cols)))),
+    n_chose_A       = rowSums(pick(all_of(choice_cols)) == 1, na.rm = TRUE),
+    attention_shown = !is.na(qc_agree_label),
+    flag_recaptcha  = !is.na(q_recaptcha_score) & q_recaptcha_score < 0.5,
+    flag_straightline = n_tasks > 0 & (n_chose_A == 0 | n_chose_A == n_tasks),
+    flag_attention  = attention_shown & qc_agree_label != "Agree",
+    # missing duration = not flagged (none are missing in the July 2026 data)
+    flag_speeder    = !is.na(duration_in_seconds) &
+                      duration_in_seconds < median(duration_in_seconds, na.rm = TRUE) / 3,
+    exclude_quality = flag_recaptcha | flag_straightline | flag_attention | flag_speeder
+  ) |>
+  select(response_id, block, n_tasks, n_chose_A, q_recaptcha_score,
+         duration_in_seconds, qc_agree_label, attention_shown, starts_with("flag_"),
+         exclude_quality)
+
+# The attention check was not shown evenly: almost only block 2 saw it
+quality_flags |> count(block, attention_shown)
+
+# Speeder cut-off (seconds)
+median(quality_flags$duration_in_seconds, na.rm = TRUE) / 3
+
+# How many respondents each rule flags, and in total
+quality_flags |>
+  summarise(across(c(starts_with("flag_"), exclude_quality), sum))
+
+# Respondents dropped in the quality sensitivity model
+quality_flags |> filter(exclude_quality)
+
+quality_exclude <- quality_flags |> filter(exclude_quality) |> pull(response_id)
+
+write_csv(quality_flags, file.path(output_dir, "quality_flags.csv"))
+```
+
+## Reformat `df.vals`
+
+```{r long reformat}
+
+# create a new dataframe to store the reformation
+survey_long <- df.vals |>
+  select(response_id, matches("^[ab][1-9]$")) |>
+  pivot_longer( #reshapes data to long format
+    cols = matches("^[ab][1-9]$"),
+    names_to = c("block", "choice_situation"),
+    names_pattern = "([ab])(\\d+)",
+    values_to = "choice") |>
+  mutate(
+    choice_situation = as.integer(choice_situation),
+    block = case_when(block == "a" ~ 1, block == "b" ~ 2)) |>
+  filter(!is.na(choice))
+
+# recode survey_long's choice_situation to match the designs continuous numbering
+survey_long <- survey_long |>
+  mutate(choice_situation = if_else(block == 2, choice_situation + 9L, choice_situation))
+
+#inspect and verify design date 
+excel_sheets(design_path)
+dim(design)
+names(design)
+
+# code to check that the choice_situation numbering matches the design
+survey_long |> distinct(block, choice_situation) |> arrange(block, choice_situation)
+design |> distinct(block, choice_situation) |> arrange(block, choice_situation)
+```
+
+## Join `survey_long`, `design`, and demographic data together
+
+```{r join}
+
+# first, create a new dataframe to store the joining of survey_long & design
+dce_data <- survey_long |>
+  left_join(design, by = c("block", "choice_situation"))
+
+# second, create another dataframe that has specific demographic data pulled from df.vals, excluding demographic data that is irrelevant to analysis 
+dce.demo <- df.vals |>
+  select(-matches("^[ab][1-9]$"), -matches("_text$"), -practice_question,
+         -start_date, -end_date, -progress, -duration_in_seconds, -finished, 
+         -recorded_date, -distribution_channel, -user_language, -q_recaptcha_score, 
+         -consent, -qc_agree, -comments, -adult, -south_az,
+         -starts_with("positly"), -starts_with("signature"))
+
+# third, recode T/F columns to 1/0, respectively
+dce.demo <- dce.demo |> 
+  mutate(across(where(is.logical), as.integer))
+
+# lastly, create analysis ready dataset
+final_data <- dce_data |> 
+  left_join(dce.demo, by = "response_id") |> 
+  mutate(avail_1 = 1, avail_2 = 1)
+
+# quality check
+dim(final_data)
+
+sum(is.na(final_data$response_id))
+
+table(final_data$block)
+
+table(final_data$choice)
+
+# confirm that every one of 756 choices matched its inteded experimental design
+sum(is.na(dce_data$alt1_proximity))
+
+# CHECK FOR ALTERNATIVE A CHOICE PATTERN
+
+# Count how many times each participant selected Alternative A
+a_choice_count <- final_data |>
+  group_by(response_id) |>
+  summarise(
+    times_chose_A = sum(choice == 1),
+    .groups = "drop"
+  )
+
+# Count how many participants selected Alternative A
+# 0 through 9 times across their 9 choice tasks
+# (0 = always chose B, 9 = always chose A; both are straight-lining)
+a_choice_summary <- a_choice_count |>
+  count(times_chose_A, name = "number_of_participants") |>
+  complete(
+    times_chose_A = 0:9,
+    fill = list(number_of_participants = 0)
+  )
+
+a_choice_summary
+```
+
+
+## Interaction Models
+
+All three interactions from the `Final ... .qmd` scripts in one place, plus a
+combined model that contains all of them at once:
+
+- Disability x accessibility (`Final Disability x Accesibility.qmd`)
+- Income under $50,000 x proximity (`Final Income x Proximity.qmd`)
+- 10+ years in Arizona x plant type (`Final AZ Residency x Plant.qmd`)
+
+Every model uses one utility function with all six interaction terms; a model
+leaves an interaction out by fixing its two terms at 0. The disability
+question has 2 respondents with no usable answer, so any model with the
+disability interaction (including the combined one) uses 82 respondents.
+To compare fit fairly, every model is also estimated on those same 82.
+
+```{r interaction models}
+
+apollo_initialise()
+
+# Subgroup indicators (one value per respondent) ---------------------------
+
+# Disability (multi-select). read_survey() reads "5,4" as 54 and "4,2" as 42,
+# so these codes match the ones used in `Final Disability x Accesibility.qmd`.
+#   1, 5, 54 = yes (physical, physical not affecting walking, physical + cognitive)
+#   2        = no
+#   3 (prefer not to say), 42 (yes cognitive AND no) = excluded
+# Income: codes 1-2 = under $50,000; codes 3-6 = $50,000 or more.
+# AZ residency: code 6 = 10 or more years in Arizona.
+database <- final_data |>
+  mutate(
+    across(
+      c(alt1_proximity, alt1_amenities, alt1_plant,
+        alt1_safety, alt1_shade, alt1_accessibility,
+        alt2_proximity, alt2_amenities, alt2_plant,
+        alt2_safety, alt2_shade, alt2_accessibility),
+      as.integer
+    ),
+    disability_code  = as.character(disability),
+    disability_known = as.integer(disability_code %in% c("1", "5", "54", "2")),
+    # 0 for the 2 unknowns so the term stays defined; models with the
+    # disability interaction drop them via disability_known
+    disability_yes   = as.integer(disability_code %in% c("1", "5", "54")),
+    income_low = case_when(
+      as.character(income) %in% c("1", "2") ~ 1L,
+      as.character(income) %in% c("3", "4", "5", "6") ~ 0L
+    ),
+    long_term_az = as.integer(as.character(yrs_az) == "6")
+  )
+
+stopifnot(!anyNA(database$income_low), !anyNA(database$long_term_az))
+
+# Group sizes (respondents)
+database |>
+  distinct(response_id, disability_known, disability_yes, income_low, long_term_az) |>
+  summarise(
+    respondents         = n(),
+    n_disability_known  = sum(disability_known),
+    n_disability_yes    = sum(disability_yes),
+    n_income_under_50k  = sum(income_low),
+    n_10plus_years_az   = sum(long_term_az)
+  )
+
+database_84 <- database
+database_82 <- database |> filter(disability_known == 1)
+
+apollo_control <- list(
+  modelName       = "MNL_interactions",
+  modelDescr      = "MNL with subgroup interactions",
+  indivID         = "response_id",
+  outputDirectory = output_dir
+)
+
+# Parameters ----------------------------------------------------------------
+
+apollo_beta <- c(
+  asc_A = 0,
+  b_proximity_1 = 0, b_proximity_2 = 0, b_proximity_3 = 0,
+  b_amenities_1 = 0, b_amenities_2 = 0, b_amenities_3 = 0,
+  b_plant_1 = 0, b_plant_2 = 0, b_plant_3 = 0,
+  b_safety_1 = 0, b_safety_2 = 0, b_safety_3 = 0,
+  b_shade_1 = 0, b_shade_2 = 0, b_shade_3 = 0,
+  b_accessibility_1 = 0, b_accessibility_2 = 0, b_accessibility_3 = 0,
+  # Disability x accessibility (ref: no accessible paths)
+  b_access_1_dis = 0,   # mostly paved paths x disability
+  b_access_2_dis = 0,   # some natural paths x disability
+  # Income x proximity (ref: under 1 mile)
+  b_prox_1_lowinc = 0,  # over 4 miles x income < $50k
+  b_prox_2_lowinc = 0,  # 2-4 miles x income < $50k
+  # AZ residency x plant type (ref: mix of native and non-native)
+  b_plant_1_az = 0,     # mostly native x 10+ years in AZ
+  b_plant_3_az = 0      # mostly non-native x 10+ years in AZ
+)
+
+# Reference levels (same as the main model)
+reference_fixed <- c("b_proximity_3", "b_amenities_3", "b_plant_2",
+                     "b_safety_1", "b_shade_3", "b_accessibility_3")
+
+int_disability <- c("b_access_1_dis", "b_access_2_dis")
+int_income     <- c("b_prox_1_lowinc", "b_prox_2_lowinc")
+int_az         <- c("b_plant_1_az", "b_plant_3_az")
+int_all        <- c(int_disability, int_income, int_az)
+
+apollo_probabilities <- function(apollo_beta, apollo_inputs,
+                                 functionality = "estimate") {
+  apollo_attach(apollo_beta, apollo_inputs)
+  on.exit(apollo_detach(apollo_beta, apollo_inputs))
+
+  P <- list()
+  V <- list()
+
+  # Park A (includes the ASC); Park B is the reference alternative
+  V[["park1"]] <-
+    asc_A +
+    b_proximity_1     * (alt1_proximity == 1) +
+    b_proximity_2     * (alt1_proximity == 2) +
+    b_proximity_3     * (alt1_proximity == 3) +
+    b_amenities_1     * (alt1_amenities == 1) +
+    b_amenities_2     * (alt1_amenities == 2) +
+    b_amenities_3     * (alt1_amenities == 3) +
+    b_plant_1         * (alt1_plant == 1) +
+    b_plant_2         * (alt1_plant == 2) +
+    b_plant_3         * (alt1_plant == 3) +
+    b_safety_1        * (alt1_safety == 1) +
+    b_safety_2        * (alt1_safety == 2) +
+    b_safety_3        * (alt1_safety == 3) +
+    b_shade_1         * (alt1_shade == 1) +
+    b_shade_2         * (alt1_shade == 2) +
+    b_shade_3         * (alt1_shade == 3) +
+    b_accessibility_1 * (alt1_accessibility == 1) +
+    b_accessibility_2 * (alt1_accessibility == 2) +
+    b_accessibility_3 * (alt1_accessibility == 3) +
+    # interactions
+    b_access_1_dis    * (alt1_accessibility == 1) * disability_yes +
+    b_access_2_dis    * (alt1_accessibility == 2) * disability_yes +
+    b_prox_1_lowinc   * (alt1_proximity == 1) * income_low +
+    b_prox_2_lowinc   * (alt1_proximity == 2) * income_low +
+    b_plant_1_az      * (alt1_plant == 1) * long_term_az +
+    b_plant_3_az      * (alt1_plant == 3) * long_term_az
+
+  V[["park2"]] <-
+    b_proximity_1     * (alt2_proximity == 1) +
+    b_proximity_2     * (alt2_proximity == 2) +
+    b_proximity_3     * (alt2_proximity == 3) +
+    b_amenities_1     * (alt2_amenities == 1) +
+    b_amenities_2     * (alt2_amenities == 2) +
+    b_amenities_3     * (alt2_amenities == 3) +
+    b_plant_1         * (alt2_plant == 1) +
+    b_plant_2         * (alt2_plant == 2) +
+    b_plant_3         * (alt2_plant == 3) +
+    b_safety_1        * (alt2_safety == 1) +
+    b_safety_2        * (alt2_safety == 2) +
+    b_safety_3        * (alt2_safety == 3) +
+    b_shade_1         * (alt2_shade == 1) +
+    b_shade_2         * (alt2_shade == 2) +
+    b_shade_3         * (alt2_shade == 3) +
+    b_accessibility_1 * (alt2_accessibility == 1) +
+    b_accessibility_2 * (alt2_accessibility == 2) +
+    b_accessibility_3 * (alt2_accessibility == 3) +
+    # interactions
+    b_access_1_dis    * (alt2_accessibility == 1) * disability_yes +
+    b_access_2_dis    * (alt2_accessibility == 2) * disability_yes +
+    b_prox_1_lowinc   * (alt2_proximity == 1) * income_low +
+    b_prox_2_lowinc   * (alt2_proximity == 2) * income_low +
+    b_plant_1_az      * (alt2_plant == 1) * long_term_az +
+    b_plant_3_az      * (alt2_plant == 3) * long_term_az
+
+  mnl_settings <- list(
+    alternatives = c(park1 = 1, park2 = 2),
+    avail        = list(park1 = avail_1, park2 = avail_2),
+    choiceVar    = choice,
+    utilities    = V
+  )
+  P[["model"]] <- apollo_mnl(mnl_settings, functionality)
+  P <- apollo_panelProd(P, apollo_inputs, functionality)
+  P <- apollo_prepareProb(P, apollo_inputs, functionality)
+  P
+}
+
+# Helpers -------------------------------------------------------------------
+
+# Estimate one model. `interactions` = interaction terms to include;
+# all other interaction terms are fixed at 0.
+fit_mnl <- function(data, model_name, model_descr, interactions = character(0)) {
+  fixed <- c(reference_fixed, setdiff(int_all, interactions))
+  control <- modifyList(apollo_control,
+                        list(modelName = model_name, modelDescr = model_descr))
+  inputs <- apollo_validateInputs(
+    apollo_beta    = apollo_beta,
+    apollo_fixed   = fixed,
+    database       = as.data.frame(data),
+    apollo_control = control
+  )
+  fit <- apollo_estimate(apollo_beta, fixed, apollo_probabilities, inputs)
+  apollo_modelOutput(fit)
+  apollo_saveOutput(fit)
+  # stored for the fit table below
+  fit$fit_n_indiv <- n_distinct(data$response_id)
+  fit$fit_n_obs   <- nrow(data)
+  fit$fit_k       <- length(apollo_beta) - length(fixed)
+  fit
+}
+
+tidy_mnl <- function(fit) {
+  rse <- fit$robse
+  if (is.null(names(rse))) names(rse) <- names(fit$estimate)
+  tibble(
+    parameter = names(fit$estimate),
+    estimate  = unname(fit$estimate),
+    robust_se = unname(rse[names(fit$estimate)])
+  ) |>
+    filter(!is.na(robust_se), robust_se > 0) |>
+    mutate(
+      ci_lower = estimate - 1.96 * robust_se,
+      ci_upper = estimate + 1.96 * robust_se,
+      p_value  = 2 * pnorm(-abs(estimate / robust_se))
+    )
+}
+
+# Fit statistics computed the same way as Apollo: LL(0) = equal shares,
+# BIC uses the number of choice observations.
+fit_stats <- function(fit, label, sample_label) {
+  ll  <- fit$maximum
+  ll0 <- fit$fit_n_obs * log(0.5)
+  k   <- fit$fit_k
+  tibble(
+    model        = label,
+    sample       = sample_label,
+    respondents  = fit$fit_n_indiv,
+    choices      = fit$fit_n_obs,
+    k            = k,
+    final_LL     = ll,
+    rho2         = 1 - ll / ll0,
+    adj_rho2     = 1 - (ll - k) / ll0,
+    AIC          = -2 * ll + 2 * k,
+    BIC          = -2 * ll + k * log(fit$fit_n_obs)
+  )
+}
+
+lr_test <- function(restricted, full, comparison) {
+  chi <- 2 * (full$maximum - restricted$maximum)
+  df  <- full$fit_k - restricted$fit_k
+  tibble(comparison = comparison, chi_sq = chi, df = df,
+         p_value = pchisq(chi, df, lower.tail = FALSE))
+}
+
+# Estimate models -----------------------------------------------------------
+
+specs <- list(
+  baseline   = list(label = "Baseline MNL",                 ints = character(0)),
+  disability = list(label = "Disability x accessibility",   ints = int_disability),
+  income     = list(label = "Income x proximity",           ints = int_income),
+  az         = list(label = "AZ residency x plant type",    ints = int_az),
+  combined   = list(label = "All three interactions",       ints = int_all)
+)
+
+# Each model on the 82 respondents with a usable disability answer
+models_82 <- imap(specs, \(s, id) fit_mnl(
+  database_82, paste0("MNL_", id, "_n82"), paste(s$label, "(n = 82)"), s$ints
+))
+
+# Models that do not need disability data, on all 84 (as in the manuscript)
+models_84 <- imap(specs[c("baseline", "income", "az")], \(s, id) fit_mnl(
+  database_84, paste0("MNL_", id, "_n84"), paste(s$label, "(n = 84)"), s$ints
+))
+
+# Fit comparison ------------------------------------------------------------
+
+fit_table <- bind_rows(unname(c(
+  imap(models_84, \(m, id) fit_stats(m, specs[[id]]$label, "84 respondents")),
+  imap(models_82, \(m, id) fit_stats(m, specs[[id]]$label, "82 respondents"))
+)))
+fit_table |> mutate(across(where(is.double), \(x) round(x, 3)))
+write_csv(fit_table, file.path(output_dir, "interaction_models_fit.csv"))
+
+# Likelihood-ratio tests, all on the same 82 respondents
+lr_table <- bind_rows(
+  lr_test(models_82$baseline, models_82$disability, "Disability x accessibility vs baseline"),
+  lr_test(models_82$baseline, models_82$income,     "Income x proximity vs baseline"),
+  lr_test(models_82$baseline, models_82$az,         "AZ residency x plant vs baseline"),
+  lr_test(models_82$baseline, models_82$combined,   "All three interactions vs baseline"),
+  lr_test(models_82$disability, models_82$combined, "All three vs disability x accessibility only")
+)
+lr_table
+write_csv(lr_table, file.path(output_dir, "interaction_models_lr_tests.csv"))
+
+# Coefficients --------------------------------------------------------------
+
+coef_table <- bind_rows(unname(c(
+  imap(models_84, \(m, id) tidy_mnl(m) |>
+         mutate(model = specs[[id]]$label, sample = "84 respondents")),
+  imap(models_82, \(m, id) tidy_mnl(m) |>
+         mutate(model = specs[[id]]$label, sample = "82 respondents"))
+))) |>
+  relocate(model, sample)
+write_csv(coef_table, file.path(output_dir, "interaction_models_estimates.csv"))
+
+# Interaction terms: separate models (as reported) vs the combined model
+coef_table |>
+  filter(parameter %in% int_all) |>
+  filter((model != "All three interactions") |
+           sample == "82 respondents") |>
+  arrange(match(parameter, int_all), model, sample) |>
+  mutate(across(where(is.double), \(x) round(x, 3)))
+```
