@@ -508,7 +508,7 @@ apollo_probabilities <- function(apollo_beta, apollo_inputs,
   P[["model"]] <- apollo_mnl(mnl_settings, functionality)
   P <- apollo_panelProd(P, apollo_inputs, functionality)
   P <- apollo_prepareProb(P, apollo_inputs, functionality)
-  P
+  return(P)
 }
 
 # Helpers -------------------------------------------------------------------
